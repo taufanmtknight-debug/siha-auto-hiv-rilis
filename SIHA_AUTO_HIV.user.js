@@ -1,11 +1,10 @@
 // ==UserScript==
 // @name         SIHA AUTO HIV
 // @namespace    siha-auto-hiv
-// @version      0.2.3
-// @description  v0.2.3: Diagnosis HIV negatif kini juga mengisi pertanyaan PrEP = Tidak (aturan dokter untuk pasien bukan kelompok berisiko). Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI dengan data Smartplus. Tidak pernah menekan Simpan.
+// @version      0.3.0
+// @description  v0.3.0: tombol SIHA di Smartplus dihapus; script hanya berjalan di SIHA (tombol AUTO SIHA mengisi Kajian, Permohonan Lab, Diagnosis, Kunjungan lewat Kendo UI). Tidak pernah menekan Simpan.
 // @author       dr. Muhamad Taufan Kurniawan
 // @match        https://sihapims2.kemkes.go.id/*
-// @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
 // @run-at       document-idle
 // @inject-into  auto
 // @updateURL    https://raw.githubusercontent.com/taufanmtknight-debug/siha-auto-hiv-rilis/main/SIHA_AUTO_HIV.user.js
@@ -28,7 +27,7 @@
 (function () {
   "use strict";
 
-  const VERSI = "0.2.3";
+  const VERSI = "0.3.0";
   const KUNCI_ANTREAN = "siha-antrean-v1";
   const MASA_SIMPAN_JAM = 72;
 
@@ -700,7 +699,6 @@
         if (jauh && document.getElementById("siha-auto-panel")) (form ? panelForm(form) : panelSiha());
       });
     }
-  } else if (!diFrame && halamanSmartplus() && !/auth\/login/i.test(location.pathname)) {
-    tombolUtama("🧪 SIHA", () => smartplusKeAntrean().catch((e) => bukaPanel([el("h3", {}, "🧪 SIHA"), el("div", {}, "Gagal: " + e.message), el("button", { onclick: tutupPanel }, "Tutup")])));
   }
+  // v0.3.0: tombol 🧪 SIHA di Smartplus dihapus atas permintaan dokter (Claude yang membaca Smartplus & mengisi SIHA).
 })();
