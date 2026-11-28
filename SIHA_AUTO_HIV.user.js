@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SIHA AUTO HIV
 // @namespace    siha-auto-hiv
-// @version      0.2.0
-// @description  v0.2.0: form SIHA dipetakan live. Mengisi Kajian Tingkat Risiko, Permohonan Lab Tes HIV, Diagnosis HIV, dan Kunjungan baru lewat Kendo UI di dalam jendela form SIHA, dengan data Smartplus (E-IGD/E-Poliklinik: identitas, hasil Anti HIV, penyakit dari Assessment CPPT). Tidak pernah menekan Simpan.
+// @version      0.2.1
+// @description  v0.2.1: identitas Smartplus terbaca walau kotak identitas terlipat; label & ": nilai" yang dipisah beberapa baris kosong kini tergabung. Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI. Tidak pernah menekan Simpan.
 // @author       dr. Muhamad Taufan Kurniawan
 // @match        https://sihapims2.kemkes.go.id/*
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -28,7 +28,7 @@
 (function () {
   "use strict";
 
-  const VERSI = "0.2.0";
+  const VERSI = "0.2.1";
   const KUNCI_ANTREAN = "siha-antrean-v1";
   const MASA_SIMPAN_JAM = 72;
 
@@ -91,7 +91,7 @@
 
   /** Smartplus sering menaruh label dan ": nilai" di baris terpisah. Gabungkan jadi "Label : nilai". */
   function gabungTitikDua(teks) {
-    return String(teks || "").replace(/[ \t]*\r?\n[ \t]*([:：])/g, " $1");
+    return String(teks || "").replace(/\s*\n\s*([:：])/g, " $1");
   }
 
   /**
@@ -101,7 +101,7 @@
   function uraiIdentitasSmartplus(teks) {
     teks = gabungTitikDua(teks);
     const nama = nilaiLabel(teks, /nama(?:\s+pasien)?/).replace(/\s*[\/|].*$/, "").replace(/,\s*(tn|ny|nn|an|by|sdr|sdri)\.?$/i, "");
-    const nik = (nilaiLabel(teks, /nik|no\.?\s*ktp/).match(/\b\d{16}\b/) || [""])[0];
+    const nik = (nilaiLabel(teks, /nik|no\.?\s*ktp/).match(/\b\d{16}\b/) || teks.match(/\bNIK\s*[:：]?\s*(\d{16})\b/i) || ["", ""]).slice(-1)[0];
     const noRm = (nilaiLabel(teks, /no\.?\s*rm|no\.?\s*rekam\s*medis/).match(/\b\d{6,10}\b/) || [""])[0];
     const lahirTeks = nilaiLabel(teks, /ttl(?:\s*\/\s*umur)?|tgl\.?\s*lahir(?:\s*\/\s*umur)?|tanggal\s+lahir/);
     const tglLahir = uraiTanggal(lahirTeks);
@@ -109,6 +109,25 @@
     const alamat = nilaiLabel(teks, /alamat/);
     const hp = (nilaiLabel(teks, /no\.?\s*(?:hp|telp|telepon)|telepon|hp/).match(/\b0\d{8,13}\b/) || [""])[0];
     return { nama, nik, noRm, tglLahir, jk, alamat, hp };
+  }
+
+  /**
+   * Teks halaman Smartplus termasuk kotak identitas yang sedang terlipat (display:none tidak masuk innerText).
+   * Kotak dibuka sementara lewat style saja (tanpa klik), lalu dikembalikan.
+   */
+  function teksHalamanLengkap(doc) {
+    doc = doc || document;
+    const win = doc.defaultView || window;
+    const dibuka = [];
+    doc.querySelectorAll("div,table,tbody,tr,section,ul").forEach((e) => {
+      if (/\bNIK\b|No\.?\s*RM|Jenis\s+Kelamin/i.test(e.textContent || "") && win.getComputedStyle(e).display === "none") {
+        dibuka.push([e, e.style.getPropertyValue("display"), e.style.getPropertyPriority("display")]);
+        e.style.setProperty("display", "block", "important");
+      }
+    });
+    const teks = doc.body ? doc.body.innerText || "" : "";
+    dibuka.forEach(([e, v, pr]) => (v ? e.style.setProperty("display", v, pr) : e.style.removeProperty("display")));
+    return teks;
   }
 
   /** Bagian Assessment (A) dari lembar CPPT/SOAP Smartplus: antara "▶ A..." dan "▶ P...". */
@@ -427,7 +446,7 @@
       return;
     }
     bukaPanel([el("h3", {}, "🧪 SIHA"), el("div", {}, "Membaca identitas & lab HIV…")]);
-    const pasien = uraiIdentitasSmartplus(document.body.innerText || "");
+    const pasien = uraiIdentitasSmartplus(teksHalamanLengkap(document));
     if (!pasien.noRm) pasien.noRm = reg.norm;
     const lab = await bacaLabHivSmartplus(reg.noreg);
     const klinis = await bacaKlinisSmartplus(reg.noreg, pasien.jk);
@@ -648,7 +667,7 @@
   const UJI = typeof globalThis !== "undefined" && globalThis.__SIHA_AUTO_TEST__;
   if (UJI) {
     globalThis.__SIHA_AUTO_TEST__.api = {
-      uraiTanggal, formatTanggal, normalJK, nilaiLabel, gabungTitikDua, uraiIdentitasSmartplus, ambilAsesmen, hasilHiv, cariTesHiv,
+      uraiTanggal, formatTanggal, normalJK, nilaiLabel, gabungTitikDua, teksHalamanLengkap, uraiIdentitasSmartplus, ambilAsesmen, hasilHiv, cariTesHiv,
       buangKedaluwarsa, gabungAntrean, pilihOpsi, deteksiPenyakit, deteksiHamil, kelompokPopulasi,
       rencanaKajian, rencanaPermohonan, rencanaDiagnosis, rencanaKunjungan, rencanaCariNik, formUntukPath, cocokkanEntri,
       jalankanRencana,
