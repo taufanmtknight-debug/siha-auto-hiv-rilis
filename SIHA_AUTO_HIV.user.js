@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SIHA AUTO HIV
 // @namespace    siha-auto-hiv
-// @version      0.2.1
-// @description  v0.2.1: identitas Smartplus terbaca walau kotak identitas terlipat; label & ": nilai" yang dipisah beberapa baris kosong kini tergabung. Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI. Tidak pernah menekan Simpan.
+// @version      0.2.2
+// @description  v0.2.2: form Permohonan Lab dari tab kunjungan (add_hiv_ims) kini terisi: Alasan = Rekomendasi Dokter, centang Pemeriksaan Serologis. Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI dengan data Smartplus. Tidak pernah menekan Simpan.
 // @author       dr. Muhamad Taufan Kurniawan
 // @match        https://sihapims2.kemkes.go.id/*
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -28,7 +28,7 @@
 (function () {
   "use strict";
 
-  const VERSI = "0.2.1";
+  const VERSI = "0.2.2";
   const KUNCI_ANTREAN = "siha-antrean-v1";
   const MASA_SIMPAN_JAM = 72;
 
@@ -244,7 +244,10 @@
     const t = e.tes || {};
     return {
       tanggal: { dt_tgl_permohonan: t.tglOrder || t.tglTes },
-      combo: { alasan_pemeriksaan_id: 1, jenis_test_id: 1 }, // Rekomendasi Dokter, Pemeriksaan Serologis
+      // add_hiv: ComboBox alasan_pemeriksaan_id & jenis_test_id. add_hiv_ims (dari tab kunjungan): alasan_pemeriksaan_id_1
+      // (ComboBox) & jenis_test_id_1 (centang "Pemeriksaan Serologis").
+      combo: { "alasan_pemeriksaan_id|alasan_pemeriksaan_id_1": 1 }, // Rekomendasi Dokter
+      comboAtauCek: { "jenis_test_id|jenis_test_id_1": 1 }, // Pemeriksaan Serologis
       cekLabel: [/^(tes |pemeriksaan )?hiv$/i],
       catatan: ["Laboratorium dibiarkan sesuai bawaan SIHA (RS sendiri)."],
     };
@@ -489,6 +492,10 @@
   }
   const jendela = () => (typeof unsafeWindow !== "undefined" ? unsafeWindow : window);
   function cariEl(id) {
+    if (id.includes("|")) {
+      for (const a of id.split("|")) { const x = cariEl(a); if (x) return x; }
+      return null;
+    }
     if (id.endsWith("*")) return document.querySelector(`[id^="${id.slice(0, -1)}"]`);
     return document.getElementById(id);
   }
@@ -515,7 +522,7 @@
     if (String(w.value()) !== String(nilai)) return `✗ ${id}: pilihan ${nilai} tidak ada`;
     w.trigger("change");
     tandai(w.wrapper && w.wrapper[0]);
-    return `✓ ${id}`;
+    return `✓ ${id.split("|")[0]}`;
   }
   function isiTanggal(id, tgl) {
     if (!tgl) return `– ${id}: tanggal tidak ada di antrean`;
@@ -566,6 +573,10 @@
   async function jalankanRencana(r) {
     const lap = [];
     for (const [id, v] of Object.entries(r.combo || {})) lap.push(isiCombo(id, v));
+    for (const [id, v] of Object.entries(r.comboAtauCek || {})) {
+      const x = cariEl(id);
+      lap.push(x && !widget(x) && x.type === "checkbox" ? isiCek(id) : isiCombo(id, v));
+    }
     for (const [id, v] of Object.entries(r.tanggal || {})) lap.push(isiTanggal(id, v));
     for (const [id, v] of Object.entries(r.teks || {})) lap.push(isiTeks(id, v));
     for (const id of r.cek || []) lap.push(isiCek(id));
