@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SIHA AUTO HIV
 // @namespace    siha-auto-hiv
-// @version      0.2.2
-// @description  v0.2.2: form Permohonan Lab dari tab kunjungan (add_hiv_ims) kini terisi: Alasan = Rekomendasi Dokter, centang Pemeriksaan Serologis. Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI dengan data Smartplus. Tidak pernah menekan Simpan.
+// @version      0.2.3
+// @description  v0.2.3: Diagnosis HIV negatif kini juga mengisi pertanyaan PrEP = Tidak (aturan dokter untuk pasien bukan kelompok berisiko). Mengisi form Tes HIV SIHA (Kajian, Permohonan Lab, Diagnosis, Kunjungan) lewat Kendo UI dengan data Smartplus. Tidak pernah menekan Simpan.
 // @author       dr. Muhamad Taufan Kurniawan
 // @match        https://sihapims2.kemkes.go.id/*
 // @include      /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?smartplus(?:[\/?#]|$)/
@@ -28,7 +28,7 @@
 (function () {
   "use strict";
 
-  const VERSI = "0.2.2";
+  const VERSI = "0.2.3";
   const KUNCI_ANTREAN = "siha-antrean-v1";
   const MASA_SIMPAN_JAM = 72;
 
@@ -256,9 +256,10 @@
     const t = e.tes || {};
     if (t.hasil === "Non Reaktif") {
       return {
-        combo: { "hasil_akhir_id_*": 1, status_hiv_id: 1 }, // Negatif HIV, Bukan ODHIV
+        // Negatif HIV, Bukan ODHIV. PrEP: aturan dokter 28 Nov 2026 -> semua "Tidak" (0) untuk pasien bukan kelompok berisiko.
+        combo: { "hasil_akhir_id_*": 1, status_hiv_id: 1, prep_ditawarkan_id: 0, iha_1_id: 0, iha_2_id: 0, prep_eligible_id: 0, prep_setuju_id: 0 },
         tanggal: { "dt_tgl_terima_*": t.tglHasil || t.tglTes },
-        catatan: ["Hasil negatif: lengkapi pertanyaan PrEP."],
+        catatan: ["PrEP diisi \"Tidak\" (aturan dokter). Bila pasien kelompok berisiko (LSL, waria, PS, penasun, pasangan ODHIV), ubah sendiri."],
       };
     }
     if (t.hasil === "Reaktif") {
