@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SIHA AUTO HIV
 // @namespace    siha-auto-hiv
-// @version      0.3.0
-// @description  v0.3.0: tombol SIHA di Smartplus dihapus; script hanya berjalan di SIHA (tombol AUTO SIHA mengisi Kajian, Permohonan Lab, Diagnosis, Kunjungan lewat Kendo UI). Tidak pernah menekan Simpan.
+// @version      0.4.0
+// @description  v0.4.0: jalur cepat untuk Claude — 1 perintah (event siha-auto-perintah) mengecek identitas, mengisi seluruh form, lalu mengembalikan nilai kolom. Tidak pernah menekan Simpan.
 // @author       dr. Muhamad Taufan Kurniawan
 // @match        https://sihapims2.kemkes.go.id/*
 // @run-at       document-idle
@@ -27,7 +27,7 @@
 (function () {
   "use strict";
 
-  const VERSI = "0.3.0";
+  const VERSI = "0.4.0";
   const KUNCI_ANTREAN = "siha-antrean-v1";
   const MASA_SIMPAN_JAM = 72;
 
@@ -292,6 +292,33 @@
   function cocokkanEntri(antrean, teksHalaman) {
     const t = String(teksHalaman || "");
     return (antrean || []).find((e) => (e.pasien.nik && t.includes(e.pasien.nik)) || (e.pasien.noRm && new RegExp("\\b" + e.pasien.noRm + "\\b").test(t))) || null;
+  }
+
+  /** v0.4.0 jalur cepat Claude: tanggal boleh {d,m,y} atau teks "dd/mm/yyyy". */
+  function tglDariInput(x) {
+    if (!x) return null;
+    if (typeof x === "object" && x.y) return cekTgl(+x.d, +x.m, +x.y);
+    return uraiTanggal(String(x));
+  }
+  /** Rapikan data yang dikirim Claude menjadi bentuk entri antrean. */
+  function normalkanData(d) {
+    d = d || {};
+    const p = d.pasien || {}, t = d.tes || {}, k = d.klinis || {};
+    return {
+      pasien: { ...p, nik: p.nik ? String(p.nik).replace(/\D/g, "") : "", noRm: p.noRm ? rapikan(p.noRm) : "", tglLahir: tglDariInput(p.tglLahir) },
+      tes: { ...t, tglTes: tglDariInput(t.tglTes), tglOrder: tglDariInput(t.tglOrder), tglHasil: tglDariInput(t.tglHasil) },
+      klinis: { penyakit: Array.isArray(k.penyakit) ? k.penyakit : [], hamil: !!k.hamil },
+    };
+  }
+  /** Aturan SOP: cocok = NIK sama DAN (No.RM sama ATAU tanggal lahir sama). */
+  function cekIdentitasTeks(teks, pasien) {
+    const t = String(teks || "");
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const p = pasien || {};
+    const nik = !!p.nik && new RegExp("(^|\\D)" + esc(p.nik) + "(\\D|$)").test(t);
+    const rm = !!p.noRm && new RegExp("(^|[^\\w])" + esc(p.noRm) + "([^\\w]|$)").test(t);
+    const tgl = !!p.tglLahir && ["dmy", "dmy/", "ymd"].some((f) => t.includes(formatTanggal(p.tglLahir, f)));
+    return { cocok: nik && (rm || tgl), nik, rm, tglLahir: tgl };
   }
 
   /** Pilih teks opsi <select> terbaik untuk nilai. Cocok utuh dulu, lalu awalan, lalu mengandung. */
@@ -673,6 +700,50 @@
     }, 1000);
   }
 
+  // ───────────────────────── 5b. Jalur cepat Claude (v0.4.0) ─────────────────────────
+  // Claude mengirim 1 perintah (CustomEvent "siha-auto-perintah", detail = JSON teks) ke dokumen form (iframe)
+  // dan menerima 1 jawaban ("siha-auto-hasil"). Bekerja di mode page maupun content. Tetap tidak menekan Simpan.
+
+  /** Nilai kolom form saat ini (untuk verifikasi dalam 1 langkah). */
+  function bacaNilaiForm() {
+    const nilai = {};
+    for (const x of document.querySelectorAll("input[id], select[id]")) {
+      const w = widget(x);
+      if (w) {
+        const v = w.value();
+        if (!kosong(v)) nilai[x.id] = w.text ? `${v} (${rapikan(w.text())})` : v instanceof Date ? formatTanggal(tanggalHariIni(v), "dmy/") : String(v);
+      }
+    }
+    const dicentang = [...document.querySelectorAll("input[type=checkbox]:checked, input[type=radio]:checked")].map((x) => x.id || labelCek(x));
+    return { nilai, dicentang };
+  }
+  async function jalankanPerintah(p) {
+    const form = formUntukPath(location.pathname);
+    const aksi = (p && p.aksi) || "info";
+    if (aksi === "info") return { ok: true, versi: VERSI, form: form ? form.nama : null };
+    if (aksi === "baca") return { ok: true, form: form ? form.nama : null, ...bacaNilaiForm() };
+    if (aksi === "identitas") return { ok: true, form: form ? form.nama : null, ...cekIdentitasTeks(document.body.innerText, normalkanData(p.data).pasien) };
+    if (aksi !== "isi") return { ok: false, pesan: "aksi tidak dikenal: " + aksi };
+    if (!form) return { ok: false, pesan: "Form SIHA tidak dikenali di frame ini" };
+    const e = normalkanData(p.data);
+    if (form.rencana !== rencanaCariNik && !p.lewatiCekIdentitas) {
+      const c = cekIdentitasTeks(document.body.innerText, e.pasien);
+      if (!c.cocok) return { ok: false, form: form.nama, identitas: c, pesan: "Identitas tidak cocok / tidak terlihat di form. Tidak diisi." };
+    }
+    const laporan = await jalankanRencana(form.rencana(e));
+    return { ok: !laporan.some((l) => l.startsWith("✗")), form: form.nama, laporan, ...bacaNilaiForm() };
+  }
+  function pasangJembatan() {
+    document.addEventListener("siha-auto-perintah", async (ev) => {
+      let p;
+      try { p = JSON.parse(ev.detail); } catch (_) { return; }
+      let h;
+      try { h = await jalankanPerintah(p); } catch (err) { h = { ok: false, pesan: "Gagal: " + err.message }; }
+      document.dispatchEvent(new CustomEvent("siha-auto-hasil", { detail: JSON.stringify({ id: p.id, ...h }) }));
+    });
+    try { jendela().SIHA_AUTO = { versi: VERSI }; } catch (_) { /* mode content: cukup lewat event */ }
+  }
+
   // ───────────────────────── 6. Boot ─────────────────────────
 
   const UJI = typeof globalThis !== "undefined" && globalThis.__SIHA_AUTO_TEST__;
@@ -681,7 +752,7 @@
       uraiTanggal, formatTanggal, normalJK, nilaiLabel, gabungTitikDua, teksHalamanLengkap, uraiIdentitasSmartplus, ambilAsesmen, hasilHiv, cariTesHiv,
       buangKedaluwarsa, gabungAntrean, pilihOpsi, deteksiPenyakit, deteksiHamil, kelompokPopulasi,
       rencanaKajian, rencanaPermohonan, rencanaDiagnosis, rencanaKunjungan, rencanaCariNik, formUntukPath, cocokkanEntri,
-      jalankanRencana,
+      jalankanRencana, tglDariInput, normalkanData, cekIdentitasTeks, jalankanPerintah,
     };
     return;
   }
@@ -692,6 +763,7 @@
   if (halamanSiha()) {
     const form = formUntukPath(location.pathname);
     if (diFrame && !form) return; // iframe lain di SIHA: tidak perlu tombol
+    pasangJembatan();
     if (form) tombolUtama("AUTO SIHA", () => panelForm(form));
     else { tombolUtama("AUTO SIHA", panelSiha); pantauFormTerbuka(); }
     if (typeof GM_addValueChangeListener === "function") {
